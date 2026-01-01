@@ -3,7 +3,8 @@ import multer from 'multer';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
-import { scrapeTwitterFeed } from './scraper.js';
+import { scrapeTwitterFeed, scrapeFromSources } from './scraper.js';
+import { getRecommendedSources, generateNewsSummary } from './news-sources.js';
 
 dotenv.config();
 
@@ -218,6 +219,70 @@ function filterByTimeRange(data, timeRange) {
   return { feed: filtered, counts };
 }
 
+// Get recommended news sources based on portfolio
+app.post('/api/sources/recommend', (req, res) => {
+  try {
+    const { symbols } = req.body;
+
+    if (!symbols) {
+      return res.status(400).json({ error: 'Stock symbols are required' });
+    }
+
+    const symbolList = symbols.split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
+
+    if (symbolList.length === 0) {
+      return res.status(400).json({ error: 'At least one valid stock symbol is required' });
+    }
+
+    const recommendations = getRecommendedSources(symbolList);
+    res.json(recommendations);
+  } catch (error) {
+    console.error('Source recommendation error:', error);
+    res.status(500).json({ error: 'Failed to get recommendations', message: error.message });
+  }
+});
+
+// Fetch news from selected sources
+app.post('/api/sources/fetch', async (req, res) => {
+  try {
+    const { symbols, sources } = req.body;
+
+    if (!symbols || !sources || sources.length === 0) {
+      return res.status(400).json({ error: 'Symbols and sources are required' });
+    }
+
+    const symbolList = symbols.split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
+    const sourceHandles = sources.map(s => s.handle || s).filter(Boolean);
+
+    console.log(`Fetching from ${sourceHandles.length} sources for symbols: ${symbolList.join(', ')}`);
+
+    const feedData = await scrapeFromSources(sourceHandles, symbolList);
+    res.json(feedData);
+  } catch (error) {
+    console.error('Source fetch error:', error);
+    res.status(500).json({ error: 'Failed to fetch from sources', message: error.message });
+  }
+});
+
+// Generate news summary
+app.post('/api/summary', (req, res) => {
+  try {
+    const { tweets, symbols } = req.body;
+
+    if (!tweets || !symbols) {
+      return res.status(400).json({ error: 'Tweets and symbols are required' });
+    }
+
+    const symbolList = symbols.split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
+    const summary = generateNewsSummary(tweets, symbolList);
+
+    res.json(summary);
+  } catch (error) {
+    console.error('Summary error:', error);
+    res.status(500).json({ error: 'Failed to generate summary', message: error.message });
+  }
+});
+
 // Error handling middleware
 app.use((err, req, res, next) => {
   console.error('Server error:', err);
@@ -230,5 +295,8 @@ app.listen(PORT, () => {
   console.log(`API endpoints:`);
   console.log(`  POST /api/feed - Get stock mentions from Twitter following`);
   console.log(`  POST /api/parse-csv - Parse uploaded CSV file`);
+  console.log(`  POST /api/sources/recommend - Get recommended news sources`);
+  console.log(`  POST /api/sources/fetch - Fetch from selected sources`);
+  console.log(`  POST /api/summary - Generate news summary`);
   console.log(`  GET  /api/health - Health check`);
 });

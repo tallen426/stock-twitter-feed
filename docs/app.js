@@ -9,7 +9,11 @@ let state = {
   twitterHandle: '',
   portfolio: [],
   feed: [],
-  loading: false
+  newsFeed: [],
+  loading: false,
+  selectedSources: [],
+  recommendations: null,
+  summary: null
 };
 
 // DOM Elements
@@ -26,10 +30,28 @@ const elements = {
   feedLoading: document.getElementById('feed-loading'),
   feedEmpty: document.getElementById('feed-empty'),
   portfolioSummary: document.getElementById('portfolio-summary'),
+  sourceFilter: document.getElementById('source-filter'),
   stockFilter: document.getElementById('stock-filter'),
   timeFilter: document.getElementById('time-filter'),
+  summaryBtn: document.getElementById('summary-btn'),
   refreshBtn: document.getElementById('refresh-btn'),
-  resetLink: document.getElementById('reset-link')
+  resetLink: document.getElementById('reset-link'),
+  // Sources section
+  sourcesSection: document.getElementById('sources-section'),
+  sourcesLoading: document.getElementById('sources-loading'),
+  generalSources: document.getElementById('general-sources'),
+  sectorSources: document.getElementById('sector-sources'),
+  companySources: document.getElementById('company-sources'),
+  sectorTags: document.getElementById('sector-tags'),
+  selectAllSources: document.getElementById('select-all-sources'),
+  fetchSourcesBtn: document.getElementById('fetch-sources-btn'),
+  // Summary section
+  summarySection: document.getElementById('summary-section'),
+  closeSummary: document.getElementById('close-summary'),
+  totalTweets: document.getElementById('total-tweets'),
+  sentiment: document.getElementById('sentiment'),
+  topMentions: document.getElementById('top-mentions'),
+  summaryByStock: document.getElementById('summary-by-stock')
 };
 
 // Initialize
@@ -140,6 +162,7 @@ function setupEventListeners() {
 
   elements.startBtn.addEventListener('click', startMonitoring);
   elements.refreshBtn.addEventListener('click', fetchFeed);
+  elements.sourceFilter.addEventListener('change', filterFeed);
   elements.stockFilter.addEventListener('change', filterFeed);
   elements.timeFilter.addEventListener('change', fetchFeed);
   elements.resetLink.addEventListener('click', (e) => {
@@ -148,6 +171,14 @@ function setupEventListeners() {
       resetState();
     }
   });
+
+  // Summary button
+  elements.summaryBtn.addEventListener('click', showSummary);
+  elements.closeSummary.addEventListener('click', hideSummary);
+
+  // Sources section
+  elements.selectAllSources.addEventListener('click', toggleSelectAllSources);
+  elements.fetchSourcesBtn.addEventListener('click', fetchFromSources);
 
   // Keyboard navigation
   document.addEventListener('keydown', handleKeyboard);
@@ -298,12 +329,18 @@ function checkStartButton() {
 // Feed Management
 function startMonitoring() {
   saveState();
-  showFeedSection();
-  fetchFeed();
+  showSourcesSection();
+}
+
+function showSourcesSection() {
+  elements.setupSection.classList.add('hidden');
+  elements.sourcesSection.classList.remove('hidden');
+  fetchRecommendedSources();
 }
 
 function showFeedSection() {
   elements.setupSection.classList.add('hidden');
+  elements.sourcesSection.classList.add('hidden');
   elements.feedSection.classList.remove('hidden');
   renderPortfolioSummary();
   updateStockFilter();
@@ -389,16 +426,30 @@ function filterFeed() {
 }
 
 function renderFeed() {
-  const filter = elements.stockFilter.value;
+  const stockFilter = elements.stockFilter.value;
+  const sourceFilter = elements.sourceFilter.value;
 
-  let filtered = state.feed;
-  if (filter !== 'all') {
-    filtered = state.feed.filter(item =>
-      item.matchedSymbols && item.matchedSymbols.includes(filter)
+  // Combine feeds
+  let allFeed = [...state.feed, ...state.newsFeed];
+
+  // Filter by source type
+  if (sourceFilter === 'following') {
+    allFeed = allFeed.filter(item => !item.isNewsSource);
+  } else if (sourceFilter === 'news') {
+    allFeed = allFeed.filter(item => item.isNewsSource);
+  }
+
+  // Filter by stock
+  if (stockFilter !== 'all') {
+    allFeed = allFeed.filter(item =>
+      item.matchedSymbols && item.matchedSymbols.includes(stockFilter)
     );
   }
 
-  if (filtered.length === 0) {
+  // Sort by timestamp
+  allFeed.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+
+  if (allFeed.length === 0) {
     elements.feedEmpty.classList.remove('hidden');
     elements.feedContent.innerHTML = '';
     return;
@@ -406,12 +457,15 @@ function renderFeed() {
 
   elements.feedEmpty.classList.add('hidden');
 
-  const html = filtered.map(item => `
-    <article class="feed-item">
+  const html = allFeed.map(item => `
+    <article class="feed-item ${item.isNewsSource ? 'news-source' : ''}">
       <div class="feed-item-header">
         <div class="avatar">${getInitials(item.authorName || item.authorHandle)}</div>
         <div class="feed-item-meta">
-          <div class="feed-item-author">${escapeHtml(item.authorName || item.authorHandle)}</div>
+          <div class="feed-item-author">
+            ${escapeHtml(item.authorName || item.authorHandle)}
+            ${item.isNewsSource ? '<span class="news-badge">News</span>' : ''}
+          </div>
           <div class="feed-item-handle">@${escapeHtml(item.authorHandle)}</div>
         </div>
         <div class="feed-item-time">${formatTime(item.timestamp)}</div>
@@ -470,4 +524,287 @@ function highlightStocks(text, symbols) {
   });
 
   return result;
+}
+
+// ============================================
+// News Sources Functions
+// ============================================
+
+async function fetchRecommendedSources() {
+  elements.sourcesLoading.classList.remove('hidden');
+
+  try {
+    const symbols = state.portfolio.map(s => s.symbol).join(',');
+
+    const response = await fetch(`${API_BASE}/sources/recommend`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ symbols })
+    });
+
+    if (!response.ok) {
+      throw new Error(`API error: ${response.status}`);
+    }
+
+    const data = await response.json();
+    state.recommendations = data;
+
+    renderSources(data);
+  } catch (error) {
+    console.error('Failed to fetch sources:', error);
+    // Show error but continue to feed
+    showFeedSection();
+    fetchFeed();
+  } finally {
+    elements.sourcesLoading.classList.add('hidden');
+  }
+}
+
+function renderSources(data) {
+  const { recommendations, sectors } = data;
+
+  // Render sector tags
+  if (sectors && sectors.length > 0) {
+    elements.sectorTags.innerHTML = sectors.map(sector =>
+      `<span class="sector-tag">${escapeHtml(sector.replace('_', ' '))}</span>`
+    ).join('');
+  }
+
+  // Render general sources
+  renderSourceList(
+    elements.generalSources.querySelector('.source-list'),
+    recommendations.general.slice(0, 6),
+    'general'
+  );
+
+  // Render sector sources
+  renderSourceList(
+    elements.sectorSources.querySelector('.source-list'),
+    recommendations.sector.slice(0, 8),
+    'sector'
+  );
+
+  // Render company sources
+  if (recommendations.company.length > 0) {
+    elements.companySources.classList.remove('hidden');
+    renderSourceList(
+      elements.companySources.querySelector('.source-list'),
+      recommendations.company,
+      'company'
+    );
+  } else {
+    elements.companySources.classList.add('hidden');
+  }
+
+  // Add click handlers to source items
+  document.querySelectorAll('.source-item').forEach(item => {
+    item.addEventListener('click', (e) => {
+      if (e.target.type !== 'checkbox') {
+        const checkbox = item.querySelector('input[type="checkbox"]');
+        checkbox.checked = !checkbox.checked;
+      }
+      item.classList.toggle('selected', item.querySelector('input').checked);
+      updateFetchButton();
+    });
+  });
+
+  updateFetchButton();
+}
+
+function renderSourceList(container, sources, type) {
+  const html = sources.map(source => `
+    <div class="source-item" data-handle="${escapeHtml(source.handle)}" data-type="${type}">
+      <input type="checkbox" ${type === 'general' ? 'checked' : ''}>
+      <div class="source-info">
+        <div class="source-name">${escapeHtml(source.name)}</div>
+        <div class="source-handle">@${escapeHtml(source.handle)}</div>
+        <div class="source-description">${escapeHtml(source.description || '')}</div>
+        ${source.relevantStocks ? `<div class="source-stocks">Covers: ${source.relevantStocks.map(s => '$' + s).join(', ')}</div>` : ''}
+        ${source.symbol ? `<div class="source-stocks">$${escapeHtml(source.symbol)}</div>` : ''}
+      </div>
+    </div>
+  `).join('');
+
+  container.innerHTML = html;
+
+  // Mark pre-selected items
+  container.querySelectorAll('.source-item').forEach(item => {
+    if (item.querySelector('input').checked) {
+      item.classList.add('selected');
+    }
+  });
+}
+
+function toggleSelectAllSources() {
+  const items = document.querySelectorAll('.source-item');
+  const allSelected = Array.from(items).every(item => item.querySelector('input').checked);
+
+  items.forEach(item => {
+    const checkbox = item.querySelector('input');
+    checkbox.checked = !allSelected;
+    item.classList.toggle('selected', !allSelected);
+  });
+
+  elements.selectAllSources.textContent = allSelected ? 'Select All' : 'Deselect All';
+  updateFetchButton();
+}
+
+function updateFetchButton() {
+  const selectedCount = document.querySelectorAll('.source-item.selected').length;
+  elements.fetchSourcesBtn.disabled = selectedCount === 0;
+  elements.fetchSourcesBtn.textContent = selectedCount > 0
+    ? `Fetch News from ${selectedCount} Sources`
+    : 'Select Sources to Continue';
+}
+
+function getSelectedSources() {
+  const selected = [];
+  document.querySelectorAll('.source-item.selected').forEach(item => {
+    selected.push({
+      handle: item.dataset.handle,
+      type: item.dataset.type
+    });
+  });
+  return selected;
+}
+
+async function fetchFromSources() {
+  state.selectedSources = getSelectedSources();
+
+  // Show feed section and start loading
+  showFeedSection();
+
+  // Fetch from your Twitter following
+  await fetchFeed();
+
+  // Also fetch from selected news sources
+  if (state.selectedSources.length > 0) {
+    await fetchNewsFromSources();
+  }
+}
+
+async function fetchNewsFromSources() {
+  try {
+    const symbols = state.portfolio.map(s => s.symbol).join(',');
+
+    const response = await fetch(`${API_BASE}/sources/fetch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        symbols,
+        sources: state.selectedSources
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error(`API error: ${response.status}`);
+    }
+
+    const data = await response.json();
+    state.newsFeed = data.feed || [];
+
+    // Update counts with news feed data
+    const allCounts = { ...data.counts };
+    state.feed.forEach(item => {
+      (item.matchedSymbols || []).forEach(symbol => {
+        allCounts[symbol] = (allCounts[symbol] || 0) + 1;
+      });
+    });
+
+    updateMentionCounts(allCounts);
+    renderFeed();
+  } catch (error) {
+    console.error('Failed to fetch news sources:', error);
+  }
+}
+
+// ============================================
+// Summary Functions
+// ============================================
+
+async function showSummary() {
+  const allFeed = [...state.feed, ...state.newsFeed];
+
+  if (allFeed.length === 0) {
+    alert('No data to summarize. Fetch some news first!');
+    return;
+  }
+
+  try {
+    const symbols = state.portfolio.map(s => s.symbol).join(',');
+
+    const response = await fetch(`${API_BASE}/summary`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        tweets: allFeed,
+        symbols
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error(`API error: ${response.status}`);
+    }
+
+    state.summary = await response.json();
+    renderSummary(state.summary);
+
+    elements.summarySection.classList.remove('hidden');
+    elements.feedSection.classList.add('hidden');
+  } catch (error) {
+    console.error('Failed to generate summary:', error);
+  }
+}
+
+function hideSummary() {
+  elements.summarySection.classList.add('hidden');
+  elements.feedSection.classList.remove('hidden');
+}
+
+function renderSummary(summary) {
+  // Overview stats
+  elements.totalTweets.textContent = summary.totalTweets || 0;
+
+  const sentimentEl = elements.sentiment;
+  sentimentEl.textContent = capitalize(summary.sentiment || 'neutral');
+  sentimentEl.className = `stat-value sentiment ${summary.sentiment || 'neutral'}`;
+
+  // Top mentions
+  const mentionsList = elements.topMentions.querySelector('.mentions-list');
+  if (summary.topMentions && summary.topMentions.length > 0) {
+    mentionsList.innerHTML = summary.topMentions.map(item => `
+      <div class="mention-badge">
+        <span class="symbol">$${escapeHtml(item.symbol)}</span>
+        <span class="count">${item.count} mentions</span>
+      </div>
+    `).join('');
+  } else {
+    mentionsList.innerHTML = '<p>No mentions found</p>';
+  }
+
+  // By stock summaries
+  const stockSummaries = elements.summaryByStock.querySelector('.stock-summaries');
+  const stockEntries = Object.entries(summary.byStock || {}).filter(([_, data]) => data.count > 0);
+
+  if (stockEntries.length > 0) {
+    stockSummaries.innerHTML = stockEntries.map(([symbol, data]) => `
+      <div class="stock-summary-item">
+        <div class="stock-summary-header">
+          <span class="stock-summary-symbol">$${escapeHtml(symbol)}</span>
+          <span class="stock-summary-count">${data.count} mentions</span>
+        </div>
+        <div class="stock-summary-sources">
+          Sources: ${data.sources.slice(0, 5).map(s => '@' + s).join(', ')}
+          ${data.sources.length > 5 ? ` +${data.sources.length - 5} more` : ''}
+        </div>
+      </div>
+    `).join('');
+  } else {
+    stockSummaries.innerHTML = '<p>No stock-specific data available</p>';
+  }
+}
+
+function capitalize(str) {
+  if (!str) return '';
+  return str.charAt(0).toUpperCase() + str.slice(1);
 }

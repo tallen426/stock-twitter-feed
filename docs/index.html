@@ -46,11 +46,82 @@
         <button id="start-btn" class="primary-btn" disabled>Start Monitoring</button>
       </section>
 
+      <!-- News Sources Section -->
+      <section id="sources-section" class="card hidden">
+        <div class="sources-header">
+          <h2>Recommended News Sources</h2>
+          <p class="subtitle">Based on your portfolio, we recommend following these sources</p>
+        </div>
+
+        <div id="sources-loading" class="loading hidden">
+          <div class="spinner"></div>
+          <p>Finding relevant news sources...</p>
+        </div>
+
+        <!-- General Sources -->
+        <div class="source-category" id="general-sources">
+          <h3>General Financial News</h3>
+          <div class="source-list"></div>
+        </div>
+
+        <!-- Sector Sources -->
+        <div class="source-category" id="sector-sources">
+          <h3>Sector-Specific Sources</h3>
+          <p class="sector-tags" id="sector-tags"></p>
+          <div class="source-list"></div>
+        </div>
+
+        <!-- Company Sources -->
+        <div class="source-category" id="company-sources">
+          <h3>Company Accounts</h3>
+          <div class="source-list"></div>
+        </div>
+
+        <div class="sources-actions">
+          <button id="select-all-sources" class="secondary-btn">Select All</button>
+          <button id="fetch-sources-btn" class="primary-btn" disabled>Fetch News from Selected Sources</button>
+        </div>
+      </section>
+
+      <!-- News Summary Section -->
+      <section id="summary-section" class="card hidden">
+        <div class="summary-header">
+          <h2>News Summary</h2>
+          <button id="close-summary" class="icon-btn" title="Close summary">✕</button>
+        </div>
+
+        <div class="summary-overview" id="summary-overview">
+          <div class="summary-stat">
+            <span class="stat-value" id="total-tweets">0</span>
+            <span class="stat-label">Total Mentions</span>
+          </div>
+          <div class="summary-stat">
+            <span class="stat-value sentiment" id="sentiment">Neutral</span>
+            <span class="stat-label">Sentiment</span>
+          </div>
+        </div>
+
+        <div class="top-mentions" id="top-mentions">
+          <h3>Most Discussed</h3>
+          <div class="mentions-list"></div>
+        </div>
+
+        <div class="summary-by-stock" id="summary-by-stock">
+          <h3>By Stock</h3>
+          <div class="stock-summaries"></div>
+        </div>
+      </section>
+
       <!-- Feed Section -->
       <section id="feed-section" class="card hidden">
         <div class="feed-header">
           <h2>Your Stock Feed</h2>
           <div class="feed-controls">
+            <select id="source-filter">
+              <option value="all">All Sources</option>
+              <option value="following">Your Following</option>
+              <option value="news">News Sources</option>
+            </select>
             <select id="stock-filter">
               <option value="all">All Stocks</option>
             </select>
@@ -59,6 +130,7 @@
               <option value="7d">Last 7 days</option>
               <option value="30d">Last 30 days</option>
             </select>
+            <button id="summary-btn" class="icon-btn" title="View Summary">📊</button>
             <button id="refresh-btn" class="icon-btn" title="Refresh feed">🔄</button>
           </div>
         </div>

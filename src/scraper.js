@@ -270,6 +270,150 @@ function getMockData(symbols) {
   return { feed: mockTweets, counts };
 }
 
+/**
+ * Scrape tweets from specific news source accounts
+ * @param {string[]} sourceHandles - Array of Twitter handles to scrape
+ * @param {string[]} symbols - Array of stock symbols to filter for
+ * @returns {Object} Feed data with tweets and counts
+ */
+export async function scrapeFromSources(sourceHandles, symbols) {
+  console.log(`Scraping from ${sourceHandles.length} news sources`);
+  console.log(`Looking for mentions of: ${symbols.join(', ')}`);
+
+  try {
+    if (!process.env.APIFY_API_TOKEN) {
+      console.log('APIFY_API_TOKEN not configured, returning mock news data');
+      return getMockNewsSourceData(sourceHandles, symbols);
+    }
+
+    // Get tweets directly from the specified accounts
+    const tweets = await getTweetsFromAccounts(sourceHandles, symbols);
+    console.log(`Found ${tweets.length} tweets from news sources`);
+
+    // Filter for stock mentions
+    const matchedTweets = filterTweetsForStocks(tweets, symbols);
+    console.log(`Found ${matchedTweets.length} tweets mentioning portfolio stocks`);
+
+    // Mark tweets as from news sources
+    matchedTweets.forEach(tweet => {
+      tweet.isNewsSource = true;
+    });
+
+    const counts = calculateCounts(matchedTweets);
+
+    return {
+      feed: matchedTweets,
+      counts,
+      sourcesScraped: sourceHandles.length
+    };
+  } catch (error) {
+    console.error('News source scraper error:', error);
+
+    if (!process.env.APIFY_API_TOKEN) {
+      return getMockNewsSourceData(sourceHandles, symbols);
+    }
+
+    throw error;
+  }
+}
+
+/**
+ * Mock data for news sources
+ */
+function getMockNewsSourceData(sourceHandles, symbols) {
+  const sources = ['WSJ', 'Bloomberg', 'CNBC', 'Reuters', 'MarketWatch'];
+  const usedSources = sourceHandles.filter(h => sources.includes(h)).slice(0, 3);
+  if (usedSources.length === 0) usedSources.push(...sources.slice(0, 2));
+
+  const mockTweets = [
+    {
+      id: 'news-1',
+      content: `BREAKING: $${symbols[0]} reports Q4 earnings beat, stock rises 5% in pre-market trading. Revenue up 12% YoY.`,
+      authorName: 'Wall Street Journal',
+      authorHandle: usedSources[0] || 'WSJ',
+      timestamp: new Date(Date.now() - 1 * 60 * 60 * 1000).toISOString(),
+      url: `https://twitter.com/${usedSources[0] || 'WSJ'}/status/news1`,
+      matchedSymbols: [symbols[0]],
+      likes: 1250,
+      retweets: 456,
+      isNewsSource: true
+    },
+    {
+      id: 'news-2',
+      content: `${symbols[0]} CEO announces major expansion into European markets. Analysts raise price targets. $${symbols[0]}`,
+      authorName: 'Bloomberg',
+      authorHandle: usedSources[1] || 'Bloomberg',
+      timestamp: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(),
+      url: `https://twitter.com/${usedSources[1] || 'Bloomberg'}/status/news2`,
+      matchedSymbols: [symbols[0]],
+      likes: 890,
+      retweets: 234,
+      isNewsSource: true
+    },
+    {
+      id: 'news-3',
+      content: `Markets update: $${symbols[1] || symbols[0]} surges on strong demand outlook. Sector rotation continues as investors favor growth stocks.`,
+      authorName: 'CNBC',
+      authorHandle: usedSources[2] || 'CNBC',
+      timestamp: new Date(Date.now() - 4 * 60 * 60 * 1000).toISOString(),
+      url: `https://twitter.com/${usedSources[2] || 'CNBC'}/status/news3`,
+      matchedSymbols: [symbols[1] || symbols[0]],
+      likes: 567,
+      retweets: 123,
+      isNewsSource: true
+    },
+    {
+      id: 'news-4',
+      content: `Analysis: Why $${symbols[2] || symbols[0]} could be the breakout stock of the year. Key catalysts ahead include new product launches and expanding margins.`,
+      authorName: 'Reuters',
+      authorHandle: 'Reuters',
+      timestamp: new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString(),
+      url: 'https://twitter.com/Reuters/status/news4',
+      matchedSymbols: [symbols[2] || symbols[0]],
+      likes: 445,
+      retweets: 98,
+      isNewsSource: true
+    },
+    {
+      id: 'news-5',
+      content: `JUST IN: Federal Reserve signals potential rate cuts, boosting tech stocks. $${symbols[0]} $${symbols[1] || 'SPY'} rally on the news.`,
+      authorName: 'MarketWatch',
+      authorHandle: 'MarketWatch',
+      timestamp: new Date(Date.now() - 8 * 60 * 60 * 1000).toISOString(),
+      url: 'https://twitter.com/MarketWatch/status/news5',
+      matchedSymbols: symbols.slice(0, 2),
+      likes: 2100,
+      retweets: 678,
+      isNewsSource: true
+    },
+    {
+      id: 'news-6',
+      content: `Insider buying detected: Multiple executives at ${symbols[0]} purchase shares worth $2.3M. Bullish signal? $${symbols[0]}`,
+      authorName: 'Wall Street Journal',
+      authorHandle: 'WSJ',
+      timestamp: new Date(Date.now() - 10 * 60 * 60 * 1000).toISOString(),
+      url: 'https://twitter.com/WSJ/status/news6',
+      matchedSymbols: [symbols[0]],
+      likes: 789,
+      retweets: 234,
+      isNewsSource: true
+    }
+  ];
+
+  const counts = {};
+  mockTweets.forEach(tweet => {
+    tweet.matchedSymbols.forEach(symbol => {
+      counts[symbol] = (counts[symbol] || 0) + 1;
+    });
+  });
+
+  return {
+    feed: mockTweets,
+    counts,
+    sourcesScraped: sourceHandles.length
+  };
+}
+
 // CLI mode for testing
 if (process.argv[1] && process.argv[1].includes('scraper.js')) {
   const handle = process.argv[2] || 'testuser';
