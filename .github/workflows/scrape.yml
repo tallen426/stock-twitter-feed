@@ -1,0 +1,55 @@
+name: Scrape Twitter Feed
+
+on:
+  # Run every 30 minutes
+  schedule:
+    - cron: '*/30 * * * *'
+  # Allow manual trigger
+  workflow_dispatch:
+    inputs:
+      twitter_handle:
+        description: 'Twitter handle to scrape (without @)'
+        required: true
+        type: string
+      symbols:
+        description: 'Comma-separated stock symbols'
+        required: true
+        type: string
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run scraper
+        env:
+          APIFY_API_TOKEN: ${{ secrets.APIFY_API_TOKEN }}
+          TWITTER_HANDLE: ${{ github.event.inputs.twitter_handle || vars.DEFAULT_TWITTER_HANDLE }}
+          STOCK_SYMBOLS: ${{ github.event.inputs.symbols || vars.DEFAULT_STOCK_SYMBOLS }}
+        run: |
+          if [ -n "$TWITTER_HANDLE" ] && [ -n "$STOCK_SYMBOLS" ]; then
+            node src/scraper.js "$TWITTER_HANDLE" "$STOCK_SYMBOLS" > docs/feed-data.json
+          else
+            echo "No configuration found. Set DEFAULT_TWITTER_HANDLE and DEFAULT_STOCK_SYMBOLS as repository variables."
+            exit 0
+          fi
+
+      - name: Commit feed data
+        run: |
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          git add docs/feed-data.json || true
+          git diff --staged --quiet || git commit -m "Update feed data [skip ci]"
+          git push || true
